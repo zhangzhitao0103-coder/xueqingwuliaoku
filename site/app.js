@@ -241,7 +241,6 @@
     </nav>
     <div class="side-foot"><b>使用小贴士</b><br>按 <b>/</b> 快速搜索；图片支持滚轮缩放、拖拽查看，可一键<b>复制到微信</b>或下载原图；话术支持一键复制。</div>`;
     $('#sidebar').innerHTML = h;
-    $('#favCount').textContent = favs.size;
   }
 
   /* ------------------------------------------------------------ cards */
@@ -533,7 +532,6 @@
   function doSearch(q) {
     q = (q || '').trim();
     if (!q) { go({ ...lastBrowse, q: '', i: '' }); return; }
-    if (route.view !== 'search' || route.q !== q) track('search_submitted', { search_query: q, search_length: q.length });
     const base = route.view === 'search' ? route : { view: 'search', s: '', g: '', y: '', cat: '', b: '', mod: null };
     go({ ...base, view: 'search', q, i: '' }, { replace: route.view === 'search' });
   }

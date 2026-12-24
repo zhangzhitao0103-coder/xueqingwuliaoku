@@ -6,17 +6,19 @@
 <title>高中全科学情物料库</title>
 <meta name="description" content="高中九大学科学情物料一站式检索：学科规划、高考考情、试卷拆解、分值分析、学情建议与分数段沟通话术。">
 <meta name="theme-color" content="#F5F4F0">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231E2A5A'/%3E%3Cpath d='M18 22h28M18 32h20M18 42h24' stroke='%23F5E7C6' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="assets/logo-mark.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="app" id="app">
   <header class="topbar">
-    <a class="brand" href="#/" aria-label="返回首页">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/><path d="M9 11h14M9 16h10M9 21h12"/></svg>
-      </span>
-      <span class="brand-text"><b>学情物料库</b><small>高中全科 · 销售伙伴专用</small></span>
+    <a class="brand" href="#/" aria-label="有道领世 · 学情物料库 首页">
+      <picture class="brand-logo">
+        <source media="(max-width: 900px)" srcset="assets/logo-mark.png">
+        <img src="assets/logo.png" alt="有道领世" width="518" height="105">
+      </picture>
+      <span class="brand-sep" aria-hidden="true"></span>
+      <span class="brand-text"><b>学情物料库</b><small>高中全科 · 销售专用</small></span>
     </a>
     <label class="search" id="searchBox">
       <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -27,10 +29,6 @@
       </button>
     </label>
     <div class="top-actions">
-      <a class="top-btn" href="#/fav" id="favLink" title="我的收藏">
-        <svg class="i" viewBox="0 0 24 24"><path d="M12 17.3 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9L12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5z"/></svg>
-        <span>收藏</span><em id="favCount">0</em>
-      </a>
       <button class="top-btn menu-btn" id="menuBtn" type="button" aria-label="打开导航">
         <svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
