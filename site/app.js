@@ -82,6 +82,13 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function track(name, props = {}) {
+    if (!window.posthog || typeof window.posthog.capture !== 'function') return;
+    window.posthog.capture(name, { site: 'xueqingwuliaoku.pages.dev', ...props });
+  }
+  function itemProps(d, idx) {
+    return { material_id: d.id, material_title: d.title, module: d.module, module_name: MOD[d.module]?.name || d.module, category: d.cat, subject: d.subject || null, image_index: Number.isInteger(idx) ? idx : undefined };
+  }
   const stripTags = h => String(h || '').replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const thumbUrl = f => `media/thumb/${f}.webp`;
   const fullUrl = f => `media/full/${f}.jpg`;
@@ -516,6 +523,7 @@
     if (key !== lastKey) {
       lastKey = key;
       render();
+      track('$pageview', { page_type: route.view, module: route.mod || undefined, module_name: MOD[route.mod]?.name, category: route.cat || undefined, subject: route.s || undefined, search_query: route.view === 'search' ? route.q : undefined, route: key });
       if (prev.view !== route.view || prev.mod !== route.mod || prev.q !== route.q && route.view !== 'search') window.scrollTo({ top: 0 });
       closeSidebar();
     }
@@ -525,6 +533,7 @@
   function doSearch(q) {
     q = (q || '').trim();
     if (!q) { go({ ...lastBrowse, q: '', i: '' }); return; }
+    if (route.view !== 'search' || route.q !== q) track('search_submitted', { search_query: q, search_length: q.length });
     const base = route.view === 'search' ? route : { view: 'search', s: '', g: '', y: '', cat: '', b: '', mod: null };
     go({ ...base, view: 'search', q, i: '' }, { replace: route.view === 'search' });
   }
@@ -576,6 +585,7 @@
     const a = document.createElement('a');
     a.href = fullUrl(img.f); a.download = fileName(d, idx);
     document.body.appendChild(a); a.click(); a.remove();
+    track('original_image_downloaded', itemProps(d, idx));
     toast('开始下载原图');
   }
   async function copyImage(d, idx = 0) {
@@ -594,6 +604,7 @@
         return await new Promise(r => cv.toBlob(r, 'image/png'));
       })();
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+      track('image_copied', itemProps(d, idx));
       toast('图片已复制，可直接粘贴到微信');
     } catch (e) {
       toast('复制失败，请改用下载', 'close');
@@ -859,7 +870,7 @@
       if (act === 'fav') toggleFav(id);
       else if (act === 'vfav') toggleFav(V.d.id);
       else if (act === 'dl') download(BY_ID.get(id));
-      else if (act === 'copy') { const d = BY_ID.get(id); copyText(fullText(d)).then(ok => toast(ok ? '已复制到剪贴板' : '复制失败', ok ? 'check' : 'close')); }
+      else if (act === 'copy') { const d = BY_ID.get(id); copyText(fullText(d)).then(ok => { if (ok) track('text_copied', { ...itemProps(d), copy_scope: 'full_text' }); toast(ok ? '已复制到剪贴板' : '复制失败', ok ? 'check' : 'close'); }); }
       return;
     }
     const f = t.closest('[data-f]');
@@ -902,14 +913,14 @@
       const d = V.d, act = a.dataset.vact;
       if (act === 'dl') download(d, V.idx);
       else if (act === 'copyimg') copyImage(d, V.idx);
-      else if (act === 'link') copyText(itemLink(d)).then(ok => toast(ok ? '链接已复制，可发给同事' : '复制失败'));
-      else if (act === 'copy' || act === 'copyall') copyText((act === 'copyall' ? fullTitle(d) + '\n\n' : '') + fullText(d)).then(ok => toast(ok ? '已复制到剪贴板' : '复制失败'));
+      else if (act === 'link') copyText(itemLink(d)).then(ok => { if (ok) track('link_copied', itemProps(d)); toast(ok ? '链接已复制，可发给同事' : '复制失败'); });
+      else if (act === 'copy' || act === 'copyall') copyText((act === 'copyall' ? fullTitle(d) + '\n\n' : '') + fullText(d)).then(ok => { if (ok) track('text_copied', { ...itemProps(d), copy_scope: act === 'copyall' ? 'full_text' : 'script' }); toast(ok ? '已复制到剪贴板' : '复制失败'); });
       return;
     }
     const cf = t.closest('[data-vcopyf]');
-    if (cf) { copyText(V.d.fields[+cf.dataset.vcopyf].v).then(() => toast('已复制')); return; }
+    if (cf) { copyText(V.d.fields[+cf.dataset.vcopyf].v).then(ok => { if (ok) track('text_copied', { ...itemProps(V.d), copy_scope: 'field' }); toast(ok ? '已复制' : '复制失败'); }); return; }
     const cs = t.closest('[data-vcopys]');
-    if (cs) { copyText(V.d.sections[+cs.dataset.vcopys].text).then(() => toast('已复制')); }
+    if (cs) { copyText(V.d.sections[+cs.dataset.vcopys].text).then(ok => { if (ok) track('text_copied', { ...itemProps(V.d), copy_scope: 'section' }); toast(ok ? '已复制' : '复制失败'); }); }
   });
 
   function step(dir) {
