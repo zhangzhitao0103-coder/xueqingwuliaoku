@@ -69,13 +69,13 @@ img { display: block; max-width: 100%; }
   backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 12px; width: calc(var(--sidebar) - 46px); flex: none; }
-.brand-mark svg { width: 34px; height: 34px; display: block; }
-.brand-mark rect { fill: var(--navy); }
-.brand-mark path { stroke: var(--cream); stroke-width: 2.6; stroke-linecap: round; fill: none; }
+.brand { display: flex; align-items: center; gap: 12px; width: calc(var(--sidebar) - 18px); flex: none; }
+.brand-logo { display: block; flex: none; }
+.brand-logo img { display: block; height: 24px; width: auto; }
+.brand-sep { width: 1px; height: 26px; background: var(--line-2); flex: none; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
-.brand-text b { font-size: 15.5px; font-weight: 650; letter-spacing: .02em; }
-.brand-text small { font-size: 11.5px; color: var(--muted); margin-top: 2px; letter-spacing: .04em; }
+.brand-text b { white-space: nowrap; font-size: 14.5px; font-weight: 650; letter-spacing: .02em; }
+.brand-text small { white-space: nowrap; font-size: 11.5px; color: var(--muted); margin-top: 2px; letter-spacing: .04em; }
 
 .search {
   position: relative; flex: 1; max-width: 720px; display: flex; align-items: center;
@@ -526,8 +526,8 @@ mark { background: linear-gradient(transparent 55%, rgba(255, 200, 60, .55) 55%)
   .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
   .topbar { padding: 0 14px; gap: 12px; }
   .brand { width: auto; }
-  .brand-text small { display: none; }
-  .brand-text { display: none; }
+  .brand-text, .brand-sep { display: none; }
+  .brand-logo img { height: 30px; }
   .search { height: 40px; min-width: 0; }
   body { overflow-x: hidden; }
   .search input::placeholder { font-size: 13px; }
