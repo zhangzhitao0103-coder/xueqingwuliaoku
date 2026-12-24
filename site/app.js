@@ -241,7 +241,6 @@
     </nav>
     <div class="side-foot"><b>使用小贴士</b><br>按 <b>/</b> 快速搜索；图片支持滚轮缩放、拖拽查看，可一键<b>复制到微信</b>或下载原图；话术支持一键复制。</div>`;
     $('#sidebar').innerHTML = h;
-    $('#favCount').textContent = favs.size;
   }
 
   /* ------------------------------------------------------------ cards */
@@ -533,7 +532,6 @@
   function doSearch(q) {
     q = (q || '').trim();
     if (!q) { go({ ...lastBrowse, q: '', i: '' }); return; }
-    if (route.view !== 'search' || route.q !== q) track('search_submitted', { search_query: q, search_length: q.length });
     const base = route.view === 'search' ? route : { view: 'search', s: '', g: '', y: '', cat: '', b: '', mod: null };
     go({ ...base, view: 'search', q, i: '' }, { replace: route.view === 'search' });
   }
@@ -569,8 +567,6 @@
   }
   function toggleFav(id) {
     if (favs.has(id)) { favs.delete(id); toast('已取消收藏', 'star'); } else { favs.add(id); toast('已加入收藏'); }
-    const fd = BY_ID.get(id);
-    if (fd) track(favs.has(id) ? 'material_favorited' : 'material_unfavorited', { ...itemProps(fd), favorites_total: favs.size });
     store.set('xq-fav', [...favs]);
     $$(`[data-act="fav"][data-id="${id}"]`).forEach(b => { b.classList.toggle('fav-on', favs.has(id)); b.title = favs.has(id) ? '取消收藏' : '收藏'; });
     $$(`[data-act="vfav"]`).forEach(b => updateVFav(b, id));
@@ -628,11 +624,9 @@
   function openItem(id) {
     const d = BY_ID.get(id);
     if (!d) return;
-    if (d.kind === 'pdf') { track('pdf_opened', itemProps(d)); window.open(d.url, '_blank', 'noopener,noreferrer'); return; }
+    if (d.kind === 'pdf') { window.open(d.url, '_blank', 'noopener,noreferrer'); return; }
     go({ i: id });
   }
-  const initialItem = parseHash().i || '';
-  let firstViewTracked = false;
   function openViewer(d) {
     const list = currentList.length && currentList.includes(d) ? currentList : DATA.filter(x => x.module === d.module);
     const mode = d.kind === 'image' ? 'image' : 'read';
@@ -643,8 +637,6 @@
     viewer.setAttribute('aria-hidden', 'false');
     document.body.classList.add('locked');
     pushRecent(d.id);
-    track('material_viewed', { ...itemProps(d), view_mode: mode, via_shared_link: !firstViewTracked && !!initialItem });
-    firstViewTracked = true;
     drawViewer();
   }
   function closeViewer(fromRoute = false) {
