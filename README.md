@@ -66,8 +66,14 @@ python3 -m http.server 8000 --directory site
 
 ## 部署到 Cloudflare Pages
 
+项目：`xueqingwuliaoku`（https://xueqingwuliaoku.pages.dev ，生产分支 `main`）。
+
+自动部署：`.github/workflows/deploy-pages.yml` 会在 `site/` 有改动并推送到 `main` 时自动发布，也可以在 GitHub 的 Actions 页面手动运行。首次使用前，在仓库 Settings → Secrets and variables → Actions 中添加 `CLOUDFLARE_API_TOKEN`（需要 Cloudflare Pages: Edit 权限）。
+
+手动部署（本地电脑）：
+
 ```bash
-npx wrangler pages deploy site --project-name <项目名>
+CLOUDFLARE_ACCOUNT_ID=ca6223fb785580d783aca89458b3d48d npx wrangler pages deploy site --project-name xueqingwuliaoku --branch main
 ```
 
 注意：Excel 中 11 个 PDF 链接指向石墨文档，带防盗链，无法下载托管，页面中保留为「在石墨文档中打开」，需要用有权限的账号登录查看。
