@@ -54,6 +54,8 @@
     { key: 'advice', name: '学情分析与建议', icon: 'advice', desc: '按学科 × 模块整理的常考题型分值、典型学情问题与对应解决方案。' },
     { key: 'script', name: '分数段话术', icon: 'script', desc: '按学科 × 分数段 × 年级整理的家长沟通话术，可一键复制直接使用。' },
   ];
+  // 不提供「分类」筛选的模块（筛选栏与侧栏子菜单均不显示，筛选栏为「年级 → 学科」两行）
+  const NO_CAT_FILTER = new Set(['plan']);
   const MOD = Object.fromEntries(MODULES.map(m => [m.key, m]));
   const CAT_DESC = {
     '知识点梳理与分值占比': '初高知识量对比、高一 / 高二知识在高考中的重要性与难度对比，附各学科 PDF 原文档。',
@@ -231,7 +233,7 @@
     for (const m of MODULES) {
       const active = route.view === 'module' && route.mod === m.key;
       h += `<a class="nav-item ${active ? 'active' : ''}" href="${buildHash({ view: 'module', mod: m.key })}"><span class="ico">${ico(m.icon)}</span>${m.name}<span class="count">${counts[m.key] || 0}</span></a>`;
-      if (active && CATS[m.key].length > 1) {
+      if (active && CATS[m.key].length > 1 && !NO_CAT_FILTER.has(m.key)) {
         h += '<div class="nav-sub">' + CATS[m.key].map(c =>
           `<a class="${route.cat === c ? 'active' : ''}" href="${buildHash({ view: 'module', mod: m.key, cat: route.cat === c ? '' : c, s: route.s })}"><span>${esc(c)}</span><span>${catCount[m.key + '|' + c]}</span></a>`).join('') + '</div>';
       }
@@ -343,12 +345,14 @@
     const pool = r.view === 'module' ? DATA.filter(d => d.module === r.mod) : r.view === 'fav' ? DATA.filter(d => favs.has(d.id)) : DATA;
     const subjects = SUBJECTS.filter(s => pool.some(d => d.subject === s));
     const allSubjCount = itemsFor(r, 's').length;
-    let h = `<div class="f-row"><span class="f-label">学科</span><div class="chips">
+    const simple = r.view === 'module' && NO_CAT_FILTER.has(r.mod);
+    const subjRow = `<div class="f-row"><span class="f-label">学科</span><div class="chips">
       <button class="chip ${!r.s ? 'on' : ''}" data-f="s" data-v="">全部 <small>${allSubjCount}</small></button>
       ${subjects.map(s => `<button class="chip ${r.s === s ? 'on' : ''}" data-f="s" data-v="${s}" style="${sc(s)}" ${!subjCounts[s] && r.s !== s ? 'disabled' : ''}><span class="dot"></span>${s} <small>${subjCounts[s] || 0}</small></button>`).join('')}
     </div></div>`;
+    let h = simple ? '' : subjRow;
     const row2 = [];
-    if (r.view === 'module' && CATS[r.mod].length > 1) {
+    if (r.view === 'module' && CATS[r.mod].length > 1 && !simple) {
       const catCounts = {};
       itemsFor(r, 'cat').forEach(d => { catCounts[d.cat] = (catCounts[d.cat] || 0) + 1; });
       h += `<div class="f-row"><span class="f-label">分类</span><div class="chips">${['', ...CATS[r.mod]].map(c => `<button class="chip ${r.cat === c ? 'on' : ''}" data-f="cat" data-v="${esc(c)}" ${c && !catCounts[c] && r.cat !== c ? 'disabled' : ''}>${c ? esc(c) : '全部'} <small>${c ? (catCounts[c] || 0) : itemsFor(r, 'cat').length}</small></button>`).join('')}</div></div>`;
@@ -369,6 +373,7 @@
     if (row2.length || active) {
       h += `<div class="f-row">${row2.join('<span style="width:10px"></span>')}${active ? `<button class="f-reset" data-f="reset">${ico('reset')}清除筛选</button>` : ''}</div>`;
     }
+    if (simple) h += subjRow;
     return `<div class="filters" id="filters">${h}</div>`;
   }
 
