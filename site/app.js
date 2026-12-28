@@ -120,36 +120,102 @@
   }
 
   /* ------------------------------------------------------------ search index */
+  // 索引与查询共用同一套归一化，保证「新高考1卷」「3年规划」「60~90分」等写法都能命中
+  // 注意：不要使用正则后行断言，旧版 iOS / 微信内核会直接报错
+  function normText(t) {
+    return String(t || '').normalize('NFKC').toLowerCase()
+      .replace(/(\d)\s+(?=分)/g, '$1')
+      .replace(/(新高考|全国|新课标)\s*(?:二|2|ii)\s*卷/g, '新高考二卷')
+      .replace(/(新高考|全国|新课标)\s*(?:一|1|i)\s*卷/g, '新高考一卷')
+      .replace(/(^|[^\d])3年/g, '$1三年')
+      .replace(/高([123])(?!\d)/g, (_, n) => '高' + '一二三'[n - 1])
+      .replace(/[新准]高一/g, '初升高')
+      .replace(/涵数/g, '函数')
+      .replace(/(\d)多分/g, '$1分')
+      .replace(/(\d)分?\s*[-—–~至到]+\s*(?=\d)/g, '$1-');
+  }
+  // 未标注年级的规划 / 学情 / 话术适用于所有年级
+  const isAllGrade = d => !(d.grade || []).length && ['plan', 'advice', 'script'].includes(d.module);
   const KEYWORDS = [...SUBJECTS, ...GRADES, '新高考一卷', '新高考二卷', '北京卷', '天津卷', '上海卷', '2025', '2026', '客观题', '主观题'];
   for (const d of DATA) {
     const sect = (d.sections || []).map(s => (s.heading || '') + ' ' + (s.text || '') + ' ' + stripTags(s.html)).join(' ');
     const fields = (d.fields || []).map(f => f.k + ' ' + f.v).join(' ');
-    d._title = (d.title + (d.variant || '')).replace(/\s+/g, '').toLowerCase();
-    d._meta = [d.subject, d.cat, MOD[d.module].name, d.band, d.paper, d.year, (d.grade || []).join(' '), d.sub].join('|').replace(/\s+/g, '').toLowerCase();
-    d._body = ((d.text || '') + '|' + fields + '|' + sect).replace(/\s+/g, '').toLowerCase();
+    d._title = normText(d.title + (d.variant || '')).replace(/\s+/g, '');
+    d._meta = normText([d.subject, d.cat, MOD[d.module].name, d.band, d.paper, d.year, (d.grade || []).join(' '), d.sub].join('|')).replace(/\s+/g, '');
+    d._body = normText((d.text || '') + '|' + fields + '|' + sect).replace(/\s+/g, '');
+    d._bands = bandRanges(d);
   }
-  function tokenize(q) {
+  // 把查询拆成词：普通词 {t}；分数 / 分数段 {lo, hi, t}；「不及格」{fail, t}
+  function parseQuery(q) {
     const out = [];
-    String(q || '').toLowerCase().split(/[\s,，、;；·|/]+/).filter(Boolean).forEach(piece => {
+    const add = k => { if (!out.some(x => x.t === k.t)) out.push(k); };
+    normText(q).split(/[\s,，、;；。?？!！·|/]+/).filter(Boolean).forEach(piece => {
       let rest = piece;
+      const take = (re, fn) => { rest = rest.replace(re, (...m) => { const k = fn(m); if (!k) return m[0]; add(k); return ' '; }); };
+      take(/不及格/g, () => ({ t: '不及格', fail: true }));
+      take(/(\d{2,3})-(\d{2,3})分?/g, m => (+m[1] < +m[2] && +m[2] <= 150 ? { t: `${m[1]}-${m[2]}`, lo: +m[1], hi: +m[2] } : null));
+      take(/(\d{2,3})分?以([上下])/g, m => (+m[1] > 150 ? null : { t: m[0], lo: m[2] === '上' ? +m[1] : 0, hi: m[2] === '上' ? Infinity : +m[1] }));
+      // 「考 80 分」是现状分数；「冲刺 90 分」「提 20 分」不是，按普通词处理
+      if (!/(冲刺|冲|提|涨|满|差|\+)\d*分/.test(rest)) take(/考?(\d{2,3})分/g, m => (+m[1] >= 20 && +m[1] <= 150 ? { t: m[1] + '分', lo: +m[1], hi: +m[1] + 1 } : null));
       KEYWORDS.forEach(k => {
-        if (rest.includes(k.toLowerCase()) && rest !== k.toLowerCase()) {
-          out.push(k.toLowerCase());
-          rest = rest.split(k.toLowerCase()).join(' ');
-        }
+        if (rest.includes(k)) { add({ t: k }); rest = rest.split(k).join(' '); }
       });
-      rest.split(/\s+/).filter(Boolean).forEach(r => out.push(r));
+      rest.split(/\s+/).filter(Boolean).forEach(w => {
+        if (/^\d{2,3}$/.test(w) && +w >= 20 && +w <= 150) add({ t: w + '分', lo: +w, hi: +w + 1 }); else add({ t: w });
+      });
     });
-    return [...new Set(out)];
+    return out;
   }
-  function searchScore(d, toks) {
-    let score = 0;
-    for (const t of toks) {
-      const inT = d._title.includes(t), inM = d._meta.includes(t), inB = d._body.includes(t);
-      if (!inT && !inM && !inB) return 0;
-      score += (inT ? 12 : 0) + (inM ? 5 : 0) + (inB ? 1 : 0);
+  // 话术的分数段 → 数值区间；null 表示不区分分数的「总话术」
+  function bandRanges(d) {
+    if (d.module !== 'script') return [];
+    if (d.band === '总话术') return null;
+    const out = [];
+    normText(d.band).replace(/(\d+)-(\d+)|(\d+)分?以([上下])/g, (_, x, y, n, dir) => {
+      out.push(x ? [+x, +y === 100 ? 101 : +y] : dir === '上' ? [+n, Infinity] : [0, +n]);
+      return '';
+    });
+    return out;
+  }
+  function tokenScore(d, k) {
+    if (k.fail || k.hi) {
+      if (d.module === 'script') {
+        const lo = k.fail ? 0 : k.lo, hi = k.fail ? (['语文', '数学', '英语'].includes(d.subject) ? 90 : 60) : k.hi;
+        if (!d._bands) return 3;
+        return d._bands.some(([x, y]) => x < hi && lo < y) ? 20 : 0;
+      }
+      return d._title.includes(k.t) ? 8 : 0;
     }
-    return score;
+    // 话术只看所属学科，正文里顺带提到别的学科不算
+    if (d.module === 'script' && SUBJECTS.includes(k.t)) return d.subject === k.t ? 17 : 0;
+    const n = (d._title.includes(k.t) ? 12 : 0) + (d._meta.includes(k.t) ? 5 : 0) + (d._body.includes(k.t) ? 1 : 0);
+    return n || (GRADES.includes(k.t) && isAllGrade(d) ? 1 : 0);
+  }
+  const FILLER = /家长说|家长问|家长|孩子|学生|同学|怎么办|怎么样|怎么|如何|只考了|考了|只有|目前|现在|大概|左右|觉得|的/g;
+  const searchCache = new Map();
+  // 返回 { list, words, relaxed, missing }：relaxed 表示没有完全匹配，list 为相近物料
+  function search(q) {
+    if (searchCache.has(q)) return searchCache.get(q);
+    const rank = (toks, need) => DATA.map((d, i) => {
+      const sc1 = toks.map(k => tokenScore(d, k));
+      return { d, i, hit: sc1.filter(Boolean).length, n: sc1.reduce((x, y) => x + y, 0) };
+    }).filter(x => x.hit >= need).sort((x, y) => y.hit - x.hit || y.n - x.n || x.i - y.i);
+    let toks = parseQuery(q), relaxed = false, missing = [];
+    let res = toks.length ? rank(toks, toks.length) : [];
+    if (!res.length) {
+      const t2 = parseQuery(normText(q).replace(FILLER, ' '));
+      if (t2.length) { toks = t2; res = rank(toks, toks.length); }
+    }
+    if (!res.length && toks.length) {
+      relaxed = true;
+      missing = toks.filter(k => !DATA.some(d => tokenScore(d, k))).map(k => k.t);
+      res = rank(toks, 1);
+      if (res.length) { const top = res[0].hit; res = res.filter(x => x.hit === top).slice(0, 12); }
+    }
+    const out = { list: res.map(x => x.d), words: toks.filter(k => !k.hi && !k.fail).map(k => k.t), relaxed, missing };
+    if (searchCache.size > 50) searchCache.clear();
+    searchCache.set(q, out);
+    return out;
   }
   function highlight(text, toks) {
     let h = esc(text);
@@ -208,13 +274,12 @@
     else list = DATA.slice();
     if (r.cat && ignore !== 'cat') list = list.filter(d => d.cat === r.cat);
     if (r.s && ignore !== 's') list = list.filter(d => d.subject === r.s);
-    if (r.g && ignore !== 'g') list = list.filter(d => (d.grade || []).includes(r.g));
+    if (r.g && ignore !== 'g') list = list.filter(d => isAllGrade(d) || (d.grade || []).includes(r.g));
     if (r.y && ignore !== 'y') list = list.filter(d => d.year === r.y);
     if (r.b && ignore !== 'b') list = list.filter(d => d.band === r.b);
     if (r.q && ignore !== 'q') {
-      const toks = tokenize(r.q);
-      list = list.map(d => [d, searchScore(d, toks)]).filter(x => x[1] > 0)
-        .sort((a, b) => b[1] - a[1] || DATA.indexOf(a[0]) - DATA.indexOf(b[0])).map(x => x[0]);
+      const keep = new Set(list);
+      list = search(r.q).list.filter(d => keep.has(d));
     }
     return list;
   }
@@ -256,6 +321,7 @@
     if (d.band) t += `<span class="tag band">${esc(d.band)}</span>`;
     if (d.year && d.module !== 'score') t += `<span class="tag">${esc(d.year)}</span>`;
     (d.grade || []).forEach(g => { if (!(d.module === 'exam' || d.module === 'paper' || d.module === 'score')) t += `<span class="tag">${esc(g)}</span>`; });
+    if (isAllGrade(d)) t += '<span class="tag">全学段</span>';
     if (d.variant) t += `<span class="tag variant">${esc(d.variant)}</span>`;
     return t ? `<div class="tags">${t}</div>` : '';
   }
@@ -382,9 +448,28 @@
   }
 
   /* ------------------------------------------------------------ pages */
+  const HOT = ['数学80分', '高一数学不及格', '冲刺90分', '新高考一卷', '三年规划', '函数', '提分攻略', '塑危话术'];
+  // 首页快选：年级 → 学科 → 分数，选择保存在本地，下次打开直接沿用
+  let pick = { g: '', s: '', b: '', ...store.get('xq-pick', {}) };
+  function setPick(p) { pick = { ...pick, ...p }; store.set('xq-pick', pick); }
+  function pickerHtml() {
+    const base = { view: 'module', mod: 'script', s: pick.s, g: pick.g };
+    const bands = pick.s ? [...new Set(itemsFor(base).filter(d => d._bands && d._bands.length).map(d => d.band))] : [];
+    const b = bands.includes(pick.b) ? pick.b : '';
+    const row = (label, k, opts, cur) => `<div class="pk-row"><span>${label}</span><div>${opts.map(o => `<button type="button" class="${cur === o ? 'on' : ''}" aria-pressed="${cur === o}" data-pick="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
+    const links = [['script', '话术'], ['plan', '规划图'], ['advice', '学情建议']].map(([mod, name], i) => {
+      const to = { view: 'module', mod, s: pick.s, g: pick.g, b: mod === 'script' ? b : '' };
+      const n = itemsFor(to).length;
+      return `<a class="btn ${i ? '' : 'accent'} ${n ? '' : 'off'}" ${n ? `href="${buildHash(to)}"` : 'aria-disabled="true"'}>${name} <small>${n}</small></a>`;
+    }).join('');
+    return `<h2>选孩子情况，直接看物料</h2>
+      ${row('年级', 'g', GRADES, pick.g)}${row('学科', 's', SUBJECTS, pick.s)}
+      ${bands.length ? row('分数', 'b', bands, b) : ''}
+      <div class="pk-go">${links}</div>`;
+  }
+
   function renderHome() {
     const n = k => DATA.filter(k).length;
-    const imgCount = new Set(DATA.flatMap(d => (d.images || []).map(i => i.f))).size;
     const scenes = [
       { q: '家长问：孩子考 XX 分，怎么办？', t: '按分数段直接用话术', p: '学科 × 分数段 × 年级，塑危、分析、建议一应俱全，一键复制发给家长。', icon: 'script', to: { view: 'module', mod: 'script' } },
       { q: '家长问：高考到底怎么考？', t: '讲清高考考情与试卷结构', p: '2025 / 2026 各卷别逐题考点、难度与适用省份，配合「532 原则」试卷结构海报。', icon: 'exam', to: { view: 'module', mod: 'exam' } },
@@ -393,7 +478,6 @@
       { q: '孩子哪块薄弱？', t: '模块化学情诊断', p: '按学科模块列出常考题型分值、典型问题与解决方案，快速定位薄弱点。', icon: 'target', to: { view: 'module', mod: 'advice' } },
       { q: '展示专业度', t: '真题拆解与分值分析', p: '高考数学逐题考点、知识点所属学期与点评，语文数学各卷分值占比。', icon: 'layers', to: { view: 'module', mod: 'paper' } },
     ];
-    const hot = ['数学 高一', '冲刺90分', '新高考一卷', '三年规划', '60分以下', '函数', '提分攻略', '塑危话术'];
 
     // matrix
     let mx = `<table class="matrix"><thead><tr><th>模块 \\ 学科</th>${SUBJECTS.map(s => `<th style="${sc(s)}"><span class="dot"></span>${s}</th>`).join('')}<th>合计</th></tr></thead><tbody>`;
@@ -420,17 +504,12 @@
             <h1>高中全科学情物料库<br><em>想用的物料，三秒找到。</em></h1>
             <p>覆盖九大学科的知识规划、高考考情、真题拆解、学情诊断与沟通话术。支持按学科、年级、分数段筛选，一键预览、复制、下载。</p>
             <form class="hero-search" id="heroSearch">
-              ${ico('search')}<input id="heroQ" type="search" autocomplete="off" placeholder="试试搜「数学 高一」「新高考一卷」「60分以下」">
+              ${ico('search')}<input id="heroQ" type="search" autocomplete="off" placeholder="试试搜「数学80分」「新高考一卷」「高一 函数」">
               <button class="btn accent" type="submit">搜索</button>
             </form>
-            <div class="hot"><span>热门：</span>${hot.map(k => `<button data-hot="${esc(k)}">${esc(k)}</button>`).join('')}</div>
+            <div class="hot"><span>热门：</span>${HOT.map(k => `<button data-hot="${esc(k)}">${esc(k)}</button>`).join('')}</div>
           </div>
-          <div class="hero-stats">
-            <div class="stat"><b>${DATA.length}<small>份</small></b><span>物料总数</span></div>
-            <div class="stat"><b>${imgCount}<small>张</small></b><span>高清海报 / 长图</span></div>
-            <div class="stat"><b>${n(d => d.kind === 'script') + n(d => d.kind === 'advice')}<small>条</small></b><span>话术与学情建议</span></div>
-            <div class="stat"><b>9<small>科</small></b><span>语数英 · 物化生 · 史地政</span></div>
-          </div>
+          <div class="picker" id="picker">${pickerHtml()}</div>
         </div>
       </section>
 
@@ -463,12 +542,12 @@
     currentList = [...recentItems, ...latest];
 
     $('#heroSearch').addEventListener('submit', e => { e.preventDefault(); doSearch($('#heroQ').value); });
-    $$('[data-hot]').forEach(b => b.addEventListener('click', () => doSearch(b.dataset.hot)));
   }
 
   function renderList() {
     const r = route;
-    const toks = r.q ? tokenize(r.q) : [];
+    const found = r.q ? search(r.q) : null;
+    const toks = found ? found.words : [];
     const list = itemsFor(r);
     currentList = list;
     let title, desc, crumbs = '';
@@ -485,13 +564,15 @@
       crumbs = `<div class="crumbs"><a href="#/">总览</a><span>/</span><span>搜索</span></div>`;
     }
     let body;
-    if (!list.length) {
+    if (r.view === 'search' && found.relaxed && !found.list.length) {
+      body = emptyHtml('暂时没有这类物料', '可以换成学科、年级、分数或考点来搜，例如：', `<div class="try">${HOT.map(k => `<button class="chip" data-hot="${esc(k)}">${esc(k)}</button>`).join('')}</div>`);
+    } else if (!list.length) {
       body = r.view === 'fav' && !favs.size
         ? emptyHtml('还没有收藏', '在任意物料上点击 ☆ 即可收藏，常用物料随时取用。', `<a class="btn primary" href="#/">去逛逛</a>`)
         : emptyHtml('没有找到匹配的物料', '换个关键词试试，或清除部分筛选条件。', `<button class="btn primary" data-f="reset">清除筛选</button>`);
     } else if (r.view === 'search') {
       const mods = groupBy(list, d => d.module);
-      body = `<div class="result-tabs">${[...mods.keys()].map(k => `<a class="chip" href="#sec-${k}">${MOD[k].name} <small>${mods.get(k).length}</small></a>`).join('')}</div>`;
+      body = (found.relaxed ? `<p class="near-tip">没有完全匹配的物料${found.missing.length ? `（未收录：${esc(found.missing.join('、'))}）` : ''}，以下是相近内容：</p>` : '') + `<div class="result-tabs">${[...mods.keys()].map(k => `<a class="chip" href="#sec-${k}">${MOD[k].name} <small>${mods.get(k).length}</small></a>`).join('')}</div>`;
       mods.forEach((arr, k) => {
         body += `<section class="group" id="sec-${k}"><div class="group-head"><h2 class="group-title">${MOD[k].name}</h2><span class="group-meta">${arr.length} 份</span></div>
           <div class="grid ${arr.every(d => d.kind === 'script' || d.kind === 'advice') ? 'wide' : ''}">${arr.slice(0, 60).map(d => cardHtml(d, toks)).join('')}</div>
@@ -501,12 +582,37 @@
       body = renderGroups(list, toks, { byCat: true });
     } else {
       body = renderGroups(list, toks, { byCat: !r.cat, mod: r.mod });
+      if (r.cat) body = `<section class="group">${body}</section>`;
     }
     $('#main').innerHTML = `
       <div class="page-head"><div>${crumbs}<h1 class="page-title">${esc(title)}</h1><p class="page-desc">${esc(desc)}</p></div>
         <div class="page-stat"><b>${list.length}</b><span>份物料</span></div></div>
       ${filtersHtml(r)}
       ${body}`;
+    foldGroups();
+  }
+
+  // 手机端每组先显示几份，其余按需展开，避免一次铺满几十屏
+  const FOLD = { first: 6, step: 12 };
+  const isSmall = () => window.matchMedia('(max-width: 900px)').matches;
+  const shown = new Map();
+  function foldGroups() {
+    if (!isSmall()) return;
+    $$('#main .group').forEach((g, i) => foldGroup(g, buildHash({ ...route, i: '' }) + '#' + i));
+  }
+  function foldGroup(g, key) {
+    const cards = $$('.card', g), n = shown.get(key) || FOLD.first;
+    const old = $('.more', g); if (old) old.remove();
+    const all = cards.length <= n + 2;
+    cards.forEach((c, i) => { c.hidden = !all && i >= n; });
+    $$('.subgroup', g).forEach(x => { x.hidden = !$('.card:not([hidden])', x); });
+    if (all) return;
+    const left = cards.length - n;
+    const btn = document.createElement('button');
+    btn.className = 'btn more'; btn.type = 'button';
+    btn.textContent = `再看 ${left <= FOLD.step + 2 ? left : FOLD.step} 份（还有 ${left} 份）`;
+    btn.addEventListener('click', () => { shown.set(key, n + FOLD.step); foldGroup(g, key); });
+    g.append(btn);
   }
 
   /* ------------------------------------------------------------ render */
@@ -521,6 +627,7 @@
   let lastKey = '';
   function onRoute() {
     const prev = route;
+    closeSheet();
     route = parseHash();
     if (route.view !== 'search') lastBrowse = { view: route.view, mod: route.mod, cat: route.cat, s: route.s, g: route.g, y: route.y, b: route.b };
     const key = buildHash({ ...route, i: '' });
@@ -582,9 +689,22 @@
     const n = (d.images || []).length > 1 ? `-${idx + 1}` : '';
     return `${d.subject ? d.subject + '-' : ''}${fullTitle(d)}${n}.jpg`.replace(/[\\/:*?"<>|\s]+/g, '_');
   }
+  // 手机微信 / 企业微信内置浏览器不能可靠地下载或复制图片，改为长按原图发送 / 保存
+  const IN_WX = /MicroMessenger|wxwork/i.test(navigator.userAgent) && /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent);
+  function closeSheet() { const el = $('#imgSheet'); if (el) el.remove(); }
+  function openSheet(d, idx) {
+    closeSheet();
+    const el = document.createElement('div');
+    el.id = 'imgSheet'; el.className = 'img-sheet';
+    el.innerHTML = `<div class="is-bar"><p><b>长按图片</b>，选择「发送给朋友」或「保存图片」</p><button type="button" aria-label="关闭">${ico('close')}</button></div>
+      <div class="is-body"><img src="${fullUrl(d.images[idx].f)}" alt="${esc(fullTitle(d))}"></div>`;
+    $('button', el).addEventListener('click', closeSheet);
+    document.body.appendChild(el);
+  }
   function download(d, idx = 0) {
     const img = (d.images || [])[idx];
     if (!img) return;
+    if (IN_WX) { openSheet(d, idx); track('original_image_downloaded', { ...itemProps(d, idx), method: 'wechat_long_press' }); return; }
     const a = document.createElement('a');
     a.href = fullUrl(img.f); a.download = fileName(d, idx);
     document.body.appendChild(a); a.click(); a.remove();
@@ -594,7 +714,7 @@
   async function copyImage(d, idx = 0) {
     const img = (d.images || [])[idx];
     if (!img) return;
-    if (!navigator.clipboard || !window.ClipboardItem) { toast('当前浏览器不支持复制图片，请使用下载', 'close'); return; }
+    if (!navigator.clipboard || !window.ClipboardItem) { if (isSmall()) openSheet(d, idx); else toast('当前浏览器不支持复制图片，请使用下载', 'close'); return; }
     toast('正在准备图片…', 'clock');
     try {
       const blobPromise = (async () => {
@@ -705,9 +825,9 @@
           <div class="v-body">
             ${V.back ? `<button class="btn lg" style="width:100%;margin-bottom:10px" data-vback>${ico('back')}返回详情</button>` : ''}
             <div class="v-actions">
-              <button class="btn lg accent full" data-vact="copyimg">${ico('copy')}复制图片（可粘贴到微信）</button>
-              <button class="btn lg" data-vact="dl">${ico('download')}下载原图</button>
-              <button class="btn lg" data-vact="link">${ico('link')}复制链接</button>
+              ${IN_WX ? `<button class="btn lg accent full" data-vact="dl">${ico('image')}发送 / 保存图片</button>` : `<button class="btn lg accent full" data-vact="copyimg">${ico('copy')}复制图片（可粘贴到微信）</button>
+              <button class="btn lg" data-vact="dl">${ico('download')}下载原图</button>`}
+              <button class="btn lg ${IN_WX ? 'full' : ''}" data-vact="link">${ico('link')}复制链接</button>
               ${V.back ? '' : `<button class="btn lg full ${favs.has(d.id) ? 'fav-on' : ''}" data-act="vfav">${ico('star')}${favs.has(d.id) ? '已收藏' : '收藏'}</button>`}
             </div>
             <div class="v-meta">${meta.map(m => `<div><span>${m[0]}</span><span>${esc(m[1])}</span></div>`).join('')}</div>
@@ -876,11 +996,21 @@
       else if (act === 'copy') { const d = BY_ID.get(id); copyText(fullText(d)).then(ok => { if (ok) track('text_copied', { ...itemProps(d), copy_scope: 'full_text' }); toast(ok ? '已复制到剪贴板' : '复制失败', ok ? 'check' : 'close'); }); }
       return;
     }
+    const hot = t.closest('[data-hot]');
+    if (hot) { doSearch(hot.dataset.hot); return; }
+    const pk = t.closest('[data-pick]');
+    if (pk) {
+      const k = pk.dataset.pick, v = pk.dataset.v;
+      setPick({ [k]: pick[k] === v ? '' : v, ...(k === 's' ? { b: '' } : {}) });
+      $('#picker').innerHTML = pickerHtml();
+      return;
+    }
     const f = t.closest('[data-f]');
     if (f) {
       const k = f.dataset.f;
       if (k === 'reset') go({ s: '', g: '', y: '', cat: '', b: '' }, { replace: true });
       else go({ [k]: route[k] === f.dataset.v ? '' : f.dataset.v, ...(k === 's' ? { b: '' } : {}) }, { replace: true });
+      if (route.view === 'module' && ['plan', 'advice', 'script'].includes(route.mod)) setPick({ s: route.s, g: route.g, ...(route.mod === 'script' ? { b: route.b } : {}) });
       return;
     }
     const op = t.closest('[data-open]');
@@ -941,6 +1071,7 @@
 
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    if ($('#imgSheet')) { if (e.key === 'Escape') closeSheet(); return; }
     if (viewerOpen) {
       if (e.key === 'Escape') { if (V.back) { V.mode = 'read'; V.back = false; drawViewer(); } else closeViewer(); }
       else if (e.key === 'ArrowRight') step(1);
