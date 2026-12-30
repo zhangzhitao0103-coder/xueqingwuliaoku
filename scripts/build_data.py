@@ -2,6 +2,7 @@
 """从《【高中】全科学情物料库.xlsx》抽取结构化物料数据，生成 site/data/materials.js。
 
 用法：python3 scripts/build_data.py [xlsx路径]
+      python3 scripts/build_data.py --extras   # 没有 Excel 时，仅把 extra_materials.json 合并进现有数据
 图片压缩由 scripts/build_media.py 负责（输出 site/media/full 与 site/media/thumb）。
 """
 import json, re, sys, os, zipfile, html
@@ -11,6 +12,7 @@ import openpyxl
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 XLSX = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '【高中】全科学情物料库.xlsx')
 OUT = os.path.join(ROOT, 'site', 'data', 'materials.js')
+EXTRAS = os.path.join(ROOT, 'scripts', 'extra_materials.json')
 DIMS = os.path.join(ROOT, 'scripts', 'media_dims.json')
 
 SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治']
@@ -528,7 +530,35 @@ def finalize():
         it.pop('pos', None)
         it.pop('_i', None)
 
+def merge_extras(items):
+    """并入不在 Excel 中的物料：排在同分类同标题的物料之后。id 固定（x001…），不影响原有 m 编号与分享链接。"""
+    with open(EXTRAS, encoding='utf-8') as f:
+        extras = json.load(f)
+    ids = {e['id'] for e in extras}
+    items = [it for it in items if it['id'] not in ids]
+    for e in extras:
+        same_cat = [i for i, it in enumerate(items) if (it['module'], it['cat']) == (e['module'], e['cat'])]
+        same_title = [i for i in same_cat if items[i]['title'] == e['title']]
+        at = (same_title or same_cat or [len(items) - 1])[-1] + 1
+        items.insert(at, e)
+    return items
+
+def write_out(items):
+    items = merge_extras(items)
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, 'w', encoding='utf-8') as f:
+        f.write('/* 由 scripts/build_data.py 自动生成，请勿手工修改 */\nwindow.MATERIALS = ')
+        json.dump(items, f, ensure_ascii=False, separators=(',', ':'))
+        f.write(';\n')
+    from collections import Counter
+    print(len(items), Counter(i['module'] for i in items), os.path.getsize(OUT) // 1024, 'KB')
+
 def main():
+    if '--extras' in sys.argv:
+        with open(OUT, encoding='utf-8') as f:
+            src = f.read()
+        write_out(json.loads(src[src.index('window.MATERIALS = ') + 19:].rstrip().rstrip(';')))
+        return
     wb = openpyxl.load_workbook(XLSX)
     anchors = image_anchors(XLSX)
     sheet_subject_materials(Sheet(wb['学科物料']), anchors['学科物料'])
@@ -540,13 +570,7 @@ def main():
     sheet_advice(Sheet(wb['学情分析和学科建议']))
     sheet_scripts(Sheet(wb['不同分数段分析建议话术']))
     finalize()
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, 'w', encoding='utf-8') as f:
-        f.write('/* 由 scripts/build_data.py 自动生成，请勿手工修改 */\nwindow.MATERIALS = ')
-        json.dump(ITEMS, f, ensure_ascii=False, separators=(',', ':'))
-        f.write(';\n')
-    from collections import Counter
-    print(len(ITEMS), Counter(i['module'] for i in ITEMS), os.path.getsize(OUT) // 1024, 'KB')
+    write_out(ITEMS)
 
 if __name__ == '__main__':
     main()

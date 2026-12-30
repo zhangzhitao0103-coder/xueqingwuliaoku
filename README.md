@@ -2,11 +2,11 @@
 
 把《【高中】全科学情物料库.xlsx》整理成一个可检索、可预览、可一键复制 / 下载的静态网站，供销售伙伴快速找到所需物料。
 
-## 内容概览（共 353 份）
+## 内容概览（共 358 份）
 
 | 模块 | 数量 | 来源工作表 |
 | --- | --- | --- |
-| 学科规划（知识点梳理、各阶段分值、连贯性与重要性、三年规划、分年级学情、试卷结构、提分攻略） | 211 | 学科物料 |
+| 学科规划（知识点梳理、各阶段分值、连贯性与重要性、三年规划、分年级学情、试卷结构、提分攻略） | 216 | 学科物料，另有 5 份单独补充的海报 |
 | 高考考情（2025 / 2026，数学·语文·英语各卷） | 22 | 2025年高考考情、2026年高考考情 |
 | 试卷拆解（高考数学逐题考点 + 点评） | 7 | 2025试卷拆解、2026试卷拆解 |
 | 分值分析（2025 语文 / 数学） | 12 | 2025高考试卷模块&分值分析 |
@@ -37,6 +37,7 @@ site/                 ← 部署这个目录即可（纯静态，无需构建）
 scripts/
   build_media.py      ← 从 Excel 提取并压缩图片
   build_data.py       ← 从 Excel 抽取结构化数据
+  extra_materials.json ← 不在 Excel 中的补充物料
   media_dims.json     ← 图片尺寸（build_media 生成）
 ```
 
@@ -54,6 +55,12 @@ python3 scripts/build_media.py /tmp/xq/xl/media site/media
 
 ```bash
 python3 scripts/build_data.py
+```
+
+单独补充海报（不经过 Excel）：把高清图放到 `site/media/full/名称.jpg`、宽 640 的缩略图放到 `site/media/thumb/名称.webp`，在 `scripts/extra_materials.json` 中加一条（`id` 用新的 `x` 编号），然后执行：
+
+```bash
+python3 scripts/build_data.py --extras
 ```
 
 依赖：Python 3、`openpyxl`、`Pillow`。新增区域如果版式与现有工作表差别较大，需要在 `build_data.py` 中补充对应规则。
