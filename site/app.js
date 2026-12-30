@@ -54,7 +54,7 @@
     { key: 'advice', name: '学情分析与建议', icon: 'advice', desc: '按学科 × 模块整理的常考题型分值、典型学情问题与对应解决方案。' },
     { key: 'script', name: '分数段话术', icon: 'script', desc: '按学科 × 分数段 × 年级整理的家长沟通话术，可一键复制直接使用。' },
   ];
-  // 不提供「分类」筛选的模块（筛选栏与侧栏子菜单均不显示，筛选栏为「年级 → 学科」两行）
+  // 右侧筛选栏不显示「分类」的模块（分类只在左侧栏子菜单中选，筛选栏为「年级 → 学科」两行）
   const NO_CAT_FILTER = new Set(['plan']);
   const MOD = Object.fromEntries(MODULES.map(m => [m.key, m]));
   const CAT_DESC = {
@@ -298,9 +298,9 @@
     for (const m of MODULES) {
       const active = route.view === 'module' && route.mod === m.key;
       h += `<a class="nav-item ${active ? 'active' : ''}" href="${buildHash({ view: 'module', mod: m.key })}"><span class="ico">${ico(m.icon)}</span>${m.name}<span class="count">${counts[m.key] || 0}</span></a>`;
-      if (active && CATS[m.key].length > 1 && !NO_CAT_FILTER.has(m.key)) {
+      if (active && CATS[m.key].length > 1) {
         h += '<div class="nav-sub">' + CATS[m.key].map(c =>
-          `<a class="${route.cat === c ? 'active' : ''}" href="${buildHash({ view: 'module', mod: m.key, cat: route.cat === c ? '' : c, s: route.s })}"><span>${esc(c)}</span><span>${catCount[m.key + '|' + c]}</span></a>`).join('') + '</div>';
+          `<a class="${route.cat === c ? 'active' : ''}" href="${buildHash({ view: 'module', mod: m.key, cat: route.cat === c ? '' : c, s: route.s, g: route.g })}"><span>${esc(c)}</span><span>${catCount[m.key + '|' + c]}</span></a>`).join('') + '</div>';
       }
     }
     h += `</nav><div class="nav-label">我的</div><nav class="nav-group">
